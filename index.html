@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>نظام القيادة التكتيكية C2</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.0/dist/umd/supabase.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
+        
+        * { 
+            margin: 0; 
+            padding: 0; 
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        :root {
+            --tactical-green: #1a2f1a;
+            --tactical-dark: #0d1a0d;
+            --tactical-accent: #4a7c4e;
+            --alert-red: #8b2635;
+            --warning-amber: #d4a017;
+            --hud-cyan: #00ff9d;
+            --text-primary: #e0e0e0;
+            --glass-bg: rgba(13, 26, 13, 0.98);
+        }
+        
+        html { font-size: 16px; }
+        
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: var(--tactical-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.15), rgba(0,0,0,0.15) 1px, transparent 1px, transparent 2px);
+            pointer-events: none;
+            z-index: 9999;
+        }
+        
+        #loginScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--tactical-dark);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10000;
+            padding: 15px;
+        }
+        
+        .login-container {
+            background: var(--glass-bg);
+            border: 2px solid var(--tactical-accent);
+            border-radius: 12px;
+            padding: 25px 20px;
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .login-title {
+            text-align: center;
+            font-size: clamp(20px, 5vw, 28px);
+            color: var(--hud-cyan);
+            margin-bottom: 25px;
+            text-shadow: 0 0 10px rgba(0, 255, 157, 0.5);
+        }
+        
+        .connection-status {
+            text-align: center;
+            padding: 12px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        
+        .connection-status.online {
+            background: rgba(0, 255, 157, 0.1);
+            color: var(--hud-cyan);
+            border: 1px solid var(--hud-cyan);
+        }
+        
+        .connection-status.offline {
+            background: rgba(139, 38, 53, 0.1);
+            color: var(--alert-red);
+            border: 1px solid var(--alert-red);
+        }
+        
+        .form-group { margin-bottom: 18px; }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: var(--tactical-accent);
+            font-size: 13px;
+            font-weight: 600;
+        }
+        
+        .form-group select, .form-group input {
+            width: 100%;
+            padding: 14px 12px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid var(--tactical-accent);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 15px;
+            border-radius: 8px;
+            outline: none;
+        }
+        
+        .btn-tactical {
+            width: 100%;
+            padding: 16px;
+            background: var(--tactical-accent);
+            border: none;
+            color: white;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: all 0.3s;
+            margin-top: 10px;
+        }
+        
+        .btn-tactical:active {
+            transform: scale(0.98);
+        }
+        
+        #mainInterface { 
+            display: none; 
+            min-height: 100vh;
+            padding-bottom: 80px;
+        }
+        
+        .hud-header {
+            background: var(--glass-bg);
+            border-bottom: 2px solid var(--tactical-accent);
+            padding: 12px 15px;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+        
+        .header-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+        
+        .header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .system-title {
+            font-size: clamp(18px, 4vw, 22px);
+            color: var(--hud-cyan);
+            font-weight: 700;
+        }
+        
+        .clock-display {
+            font-size: clamp(20px, 5vw, 24px);
+            color: var(--hud-cyan);
+            font-weight: bold;
+            direction: ltr;
+        }
+        
+        .header-info {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px;
+            border-radius: 8px;
+        }
+        
+        .header-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        .header-field label {
+            color: var(--tactical-accent);
+            font-size: 10px;
+        }
+        
+        .header-field input {
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid var(--tactical-accent);
+            color: var(--text-primary);
+            padding: 6px 8px;
+            font-size: 12px;
+            border-radius: 4px;
+            width: 100%;
+        }
+        
+        .user-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 8px;
+            border-top: 1px solid rgba(74, 124, 78, 0.3);
+        }
+        
+        .role-badge {
+            background: var(--tactical-accent);
+            padding: 6px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 20px;
+        }
+        
+        .btn-logout {
+            background: var(--alert-red);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+        
+        .control-panel {
+            background: rgba(26, 47, 26, 0.95);
+            padding: 12px 15px;
+            border-bottom: 1px solid var(--tactical-accent);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        .search-box { 
+            position: relative; 
+            width: 100%;
+        }
+        
+        .search-box input {
+            width: 100%;
+            padding: 12px 15px 12px 40px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid var(--tactical-accent);
+            color: var(--text-primary);
+            font-size: 14px;
+            border-radius: 8px;
+        }
+        
+        .search-box::before {
+            content: "🔍";
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            opacity: 0.6;
+        }
+        
+        .control-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: center;
+        }
+        
+        .btn-control {
+            background: transparent;
+            border: 1px solid var(--tactical-accent);
+            color: var(--text-primary);
+            padding: 10px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 6px;
+            flex: 1;
+            min-width: 120px;
+            max-width: 200px;
+            text-align: center;
+        }
+        
+        .btn-control.danger { border-color: var(--alert-red); color: var(--alert-red); }
+        .btn-control.warning { border-color: var(--warning-amber); color: var(--warning-amber); }
+        
+        .content-area { padding: 15px; }
+        
+        .developer-panel {
+            background: rgba(139, 38, 53, 0.1);
+            border: 1px solid var(--alert-red);
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .developer-panel.active { display: block; }
+        
+        .panel-title {
+            color: var(--alert-red);
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 15px;
+        }
+        
+        .dev-grid { 
+            display: grid; 
+            grid-template-columns: 1fr; 
+            gap: 12px; 
+        }
+        
+        .dev-section {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 15px;
+            border-radius: 8px;
+        }
+        
+        .platoons-container { 
+            display: grid; 
+            grid-template-columns: 1fr; 
+            gap: 15px; 
+        }
+        
+        .platoon-card {
+            background: var(--glass-bg);
+            border: 1px solid var(--tactical-accent);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .platoon-header {
+            background: rgba(74, 124, 78, 0.25);
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--tactical-accent);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .platoon-title { 
+            font-size: 16px; 
+            color: var(--hud-cyan); 
+            font-weight: 700; 
+        }
+        
+        .platoon-count {
+            background: var(--tactical-accent);
+            padding: 4px 12px;
+            font-size: 12px;
+            border-radius: 15px;
+        }
+        
+        .personnel-item {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(74, 124, 78, 0.3);
+            padding: 14px;
+            margin: 10px;
+            border-radius: 8px;
+        }
+        
+        .personnel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .personnel-name { 
+            font-weight: 700; 
+            color: var(--hud-cyan); 
+            font-size: 15px; 
+        }
+        
+        .personnel-rank {
+            background: var(--tactical-accent);
+            padding: 4px 10px;
+            font-size: 11px;
+            border-radius: 4px;
+        }
+        
+        .personnel-details {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            font-size: 12px;
+            margin-bottom: 12px;
+        }
+        
+        .personnel-actions {
+            display: flex;
+            gap: 8px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(74, 124, 78, 0.2);
+        }
+        
+        .btn-icon {
+            background: transparent;
+            border: 1px solid rgba(224, 224, 224, 0.3);
+            color: var(--text-primary);
+            padding: 8px 14px;
+            font-size: 12px;
+            border-radius: 6px;
+            flex: 1;
+            text-align: center;
+            cursor: pointer;
+        }
+        
+        .btn-icon.delete { border-color: var(--alert-red); color: var(--alert-red); }
+        
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 10001;
+            justify-content: center;
+            align-items: flex-end;
+        }
+        
+        .modal.active { display: flex; }
+        
+        .modal-content {
+            background: var(--glass-bg);
+            border: 2px solid var(--tactical-accent);
+            border-radius: 20px 20px 0 0;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        .modal-header {
+            background: rgba(74, 124, 78, 0.2);
+            padding: 18px 20px;
+            border-bottom: 1px solid var(--tactical-accent);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            background: var(--glass-bg);
+        }
+        
+        .modal-title { color: var(--hud-cyan); font-size: 18px; font-weight: 700; }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-primary);
+            font-size: 32px;
+            cursor: pointer;
+            width: 40px;
+            height: 40px;
+        }
+        
+        .modal-body { padding: 20px; }
+        
+        .form-row { 
+            display: grid; 
+            grid-template-columns: 1fr; 
+            gap: 12px; 
+            margin-bottom: 12px; 
+        }
+        
+        .toast-container {
+            position: fixed;
+            bottom: 20px; 
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10002;
+            width: 90%;
+            max-width: 400px;
+        }
+        
+        .toast {
+            background: var(--glass-bg);
+            border: 1px solid var(--hud-cyan);
+            border-right: 4px solid var(--hud-cyan);
+            padding: 16px 20px;
+            border-radius: 10px;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        
+        .toast.error { border-color: var(--alert-red); border-right-color: var(--alert-red); }
+        
+        .mobile-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--glass-bg);
+            border-top: 2px solid var(--tactical-accent);
+            padding: 10px;
+            display: flex;
+            justify-content: space-around;
+            z-index: 9998;
+        }
+        
+        .nav-btn {
+            background: none;
+            border: none;
+            color: var(--text-primary);
+            font-size: 11px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 8px;
+        }
+        
+        @media (min-width: 768px) {
+            .header-grid { grid-template-columns: 1fr auto 1fr; }
+            .platoons-container { grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); }
+            .modal { align-items: center; padding: 20px; }
+            .modal-content { border-radius: 12px; max-width: 600px; }
+            .form-row { grid-template-columns: repeat(2, 1fr); }
+            .mobile-nav { display: none; }
+            #mainInterface { padding-bottom: 20px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="loginScreen">
+        <div class="login-container">
+            <h1 class="login-title">⚔ نظام القيادة التكتيكية C2 ⚔</h1>
+            <div id="connectionStatus" class="connection-status offline">
+                جاري التحقق من الاتصال...
+            </div>
+
+            <div class="form-group">
+                <label>اختر الصلاحية</label>
+                <select id="roleSelect">
+                    <option value="">-- اختر مستوى الوصول --</option>
+                    <option value="developer">🔴 مطور النظام</option>
+                    <option value="commander">🟢 قائد الفرقة</option>
+                    <option value="platoon1">🔵 قائد الفصيلة 1</option>
+                    <option value="platoon2">🔵 قائد الفصيلة 2</option>
+                    <option value="platoon3">🔵 قائد الفصيلة 3</option>
+                    <option value="platoon4">🔵 قائد الفصيلة 4</option>
+                    <option value="platoon5">🔵 قائد الفصيلة 5</option>
+                    <option value="platoon6">🔵 قائد الفصيلة 6</option>
+                    <option value="platoon7">🔵 قائد الفصيلة 7</option>
+                    <option value="clerk">🟡 أمين السر</option>
+                </select>
+            </div>
+            
+            <div class="form-group" id="devCodeGroup" style="display: none;">
+                <label>رمز الوصول للمطور</label>
+                <input type="password" id="devCode" placeholder="أدخل الرمز السري">
+            </div>
+            
+            <div class="form-group">
+                <label>كلمة المرور</label>
+                <input type="password" id="passcode" placeholder="أدخل كلمة المرور">
+            </div>
+
+            <button class="btn-tactical" onclick="authenticate()" id="loginBtn">
+                الدخول للنظام
+            </button>
+        </div>
+    </div>
+
+    <div id="mainInterface">
+        <header class="hud-header">
+            <div class="header-grid">
+                <div class="header-top">
+                    <div class="system-title">C2-TACTICAL</div>
+                    <div class="clock-display" id="clock">00:00:00</div>
+                </div>
+                <div class="header-info">
+                    <div class="header-field">
+                        <label>الفوج:</label>
+                        <input type="text" id="companyName" disabled>
+                    </div>
+                    <div class="header-field">
+                        <label>القائد:</label>
+                        <input type="text" id="commanderName" disabled>
+                    </div>
+                    <div class="header-field">
+                        <label>المساعد:</label>
+                        <input type="text" id="assistantName" disabled>
+                    </div>
+                    <div class="header-field">
+                        <label>الكتيبة:</label>
+                        <input type="text" id="battalionName" disabled>
+                    </div>
+                </div>
+                <div class="user-controls">
+                    <span class="role-badge" id="currentRole">الدور</span>
+                    <button class="btn-logout" onclick="logout()">خروج</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="control-panel">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="البحث بالاسم أو الرقم..." onkeyup="searchPersonnel()">
+            </div>
+            <div class="control-buttons" id="mainControls">
+                <button class="btn-control" onclick="openAddPersonnel()">➕ إضافة فرد</button>
+                <button class="btn-control warning" onclick="openIntelRadar()">📡 بحث</button>
+                <button class="btn-control" onclick="openAuditLog()">📋 السجل</button>
+            </div>
+            <div class="control-buttons" id="devControls" style="display: none;">
+                <button class="btn-control" onclick="document.getElementById('excelInput').click()">📥 استيراد إكسل</button>
+                <input type="file" id="excelInput" accept=".xlsx,.xls" onchange="importExcel(event)" style="display: none;">
+                <button class="btn-control" onclick="openUserManagement()">👤 المستخدمين</button>
+                <button class="btn-control" onclick="exportAllData()">💾 تصدير</button>
+                <button class="btn-control danger" onclick="clearAllData()">🗑 مسح الكل</button>
+            </div>
+        </div>
+
+        <div class="content-area">
+            <div class="developer-panel" id="developerPanel">
+                <div class="panel-title">⚡ لوحة تحكم المطور</div>
+                <div class="dev-grid">
+                    <div class="dev-section">
+                        <h4>إحصائيات النظام</h4>
+                        <p>إجمالي الأفراد: <span id="totalPersonnel">0</span></p>
+                        <p>الفصائل النشطة: <span id="activePlatoons">0</span></p>
+                        <p>حالة الاتصال: <span id="cloudStatus">غير متصل</span></p>
+                    </div>
+                </div>
+            </div>
+            <div class="platoons-container" id="platoonsContainer"></div>
+        </div>
+
+        <nav class="mobile-nav">
+            <button class="nav-btn" onclick="scrollToTop()">🏠<br>الرئيسية</button>
+            <button class="nav-btn" onclick="openAddPersonnel()">➕<br>إضافة</button>
+            <button class="nav-btn" onclick="openIntelRadar()">📡<br>بحث</button>
+            <button class="nav-btn" onclick="logout()">🚪<br>خروج</button>
+        </nav>
+    </div>
+
+    <div class="modal" id="personnelModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalTitle">إضافة فرد</h3>
+                <button class="modal-close" onclick="closeModal('personnelModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="personnelForm" onsubmit="savePersonnel(event)">
+                    <input type="hidden" id="personnelId">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>الاسم الكامل *</label>
+                            <input type="text" id="pName" required>
+                        </div>
+                        <div class="form-group">
+                            <label>الرتبة</label>
+                            <select id="pRank">
+                                <option value="جندي">جندي</option>
+                                <option value="عريف">عريف</option>
+                                <option value="رقيب">رقيب</option>
+                                <option value="ملازم">ملازم</option>
+                                <option value="نقيب">نقيب</option>
+                                <option value="رائد">رائد</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>رقم الهاتف</label>
+                            <input type="tel" id="pPhone">
+                        </div>
+                        <div class="form-group">
+                            <label>رقم الناخب</label>
+                            <input type="text" id="pVoterId">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>الوظيفة</label>
+                            <input type="text" id="pJob">
+                        </div>
+                        <div class="form-group">
+                            <label>المنطقة</label>
+                            <input type="text" id="pArea">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>الفصيلة</label>
+                            <select id="pPlatoon">
+                                <option value="1">الفصيلة 1</option>
+                                <option value="2">الفصيلة 2</option>
+                                <option value="3">الفصيلة 3</option>
+                                <option value="4">الفصيلة 4</option>
+                                <option value="5">الفصيلة 5</option>
+                                <option value="6">الفصيلة 6</option>
+                                <option value="7">الفصيلة 7</option>
+                                <option value="HQ">قيادة</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>ملاحظات</label>
+                            <input type="text" id="pNotes">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-tactical">حفظ السجل</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="userModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">👤 إدارة المستخدمين</h3>
+                <button class="modal-close" onclick="closeModal('userModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>اسم المستخدم</label>
+                        <input type="text" id="newUsername">
+                    </div>
+                    <div class="form-group">
+                        <label>كلمة المرور</label>
+                        <input type="text" id="newPasscode">
+                    </div>
+                    <div class="form-group">
+                        <label>الدور</label>
+                        <select id="newUserRole">
+                            <option value="platoon1">قائد الفصيلة 1</option>
+                            <option value="commander">قائد الفرقة</option>
+                            <option value="clerk">أمين السر</option>
+                        </select>
+                    </div>
+                </div>
+                <button class="btn-tactical" onclick="addUser()">إضافة مستخدم</button>
+                <div style="margin-top: 20px;">
+                    <h4 style="color: var(--hud-cyan); margin-bottom: 10px;">المستخدمين الحاليون</h4>
+                    <div id="userList" style="max-height: 300px; overflow-y: auto;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="auditModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">📋 السجل</h3>
+                <button class="modal-close" onclick="closeModal('auditModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="auditLogContent"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        // ==========================================
+        // إعدادات Supabase - استخدام المفاتيح الجديدة
+        // ==========================================
+        const SUPABASE_URL = 'https://mexxziokisdrimzftqkf.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1leHh6aW9raXNkcmltemZ0cWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzExNTg2NDYsImV4cCI6MjA4NjczNDY0Nn0.TQdKG8meXPfeLlifKzffrt29XUb7dXhHO0IfHjUpOFM';
+        
+        let supabase = null;
+        let currentUser = null;
+        let personnelData = [];
+        let usersData = [];
+        let isCloudConnected = false;
+
+        // ==========================================
+        // التخزين المحلي
+        // ==========================================
+        const LocalDB = {
+            save: (key, data) => localStorage.setItem(`c2_${key}`, JSON.stringify(data)),
+            get: (key) => {
+                const data = localStorage.getItem(`c2_${key}`);
+                return data ? JSON.parse(data) : null;
+            },
+            savePersonnel: function(person) {
+                let all = this.get('personnel') || [];
+                const idx = all.findIndex(p => p.id === person.id);
+                if (idx >= 0) all[idx] = person;
+                else all.push(person);
+                this.save('personnel', all);
+                return all;
+            },
+            deletePersonnel: function(id) {
+                let all = this.get('personnel') || [];
+                all = all.filter(p => p.id !== id);
+                this.save('personnel', all);
+                return all;
+            },
+            saveUser: function(user) {
+                let all = this.get('users') || [];
+                const idx = all.findIndex(u => u.id === user.id);
+                if (idx >= 0) all[idx] = user;
+                else all.push(user);
+                this.save('users', all);
+                return all;
+            },
+            addLog: function(log) {
+                let logs = this.get('logs') || [];
+                logs.unshift(log);
+                if (logs.length > 100) logs.pop();
+                this.save('logs', logs);
+            },
+            exportAll: function() {
+                return {
+                    personnel: this.get('personnel') || [],
+                    users: this.get('users') || [],
+                    logs: this.get('logs') || [],
+                    date: new Date().toISOString()
+                };
+            },
+            clearAll: function() {
+                ['personnel', 'users', 'logs', 'current_user'].forEach(k => 
+                    localStorage.removeItem(`c2_${k}`)
+                );
+            }
+        };
+
+        // ==========================================
+        // تهيئة Supabase
+        // ==========================================
+        async function initSupabase() {
+            try {
+                // إنشاء العميل
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+                
+                // اختبار الاتصال
+                const { data, error } = await supabase
+                    .from('personnel')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) throw error;
+                
+                isCloudConnected = true;
+                document.getElementById('connectionStatus').textContent = '✓ متصل بالسحابة';
+                document.getElementById('connectionStatus').className = 'connection-status online';
+                
+                // تحميل البيانات من السحابة
+                await loadFromCloud();
+                
+                showToast('✓ متصل بقاعدة البيانات', 'success');
+                
+            } catch (error) {
+                console.error('فشل الاتصال:', error);
+                isCloudConnected = false;
+                document.getElementById('connectionStatus').textContent = '✗ وضع عدم الاتصال - يعمل محلياً';
+                document.getElementById('connectionStatus').className = 'connection-status offline';
+                
+                // تحميل من التخزين المحلي
+                loadFromLocal();
+                showToast('⚠️ يعمل بالوضع المحلي', 'warning');
+            }
+        }
+
+        // ==========================================
+        // تحميل البيانات
+        // ==========================================
+        async function loadFromCloud() {
+            if (!supabase) return;
+            
+            try {
+                // تحميل الأفراد
+                const { data: personnel, error: pErr } = await supabase
+                    .from('personnel')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (!pErr && personnel) {
+                    personnelData = personnel;
+                    LocalDB.save('personnel', personnelData);
+                }
+                
+                // تحميل المستخدمين
+                const { data: users, error: uErr } = await supabase
+                    .from('users')
+                    .select('*');
+                
+                if (!uErr && users) {
+                    usersData = users;
+                    LocalDB.save('users', usersData);
+                }
+                
+            } catch (e) {
+                console.error('خطأ في التحميل من السحابة:', e);
+            }
+        }
+
+        function loadFromLocal() {
+            personnelData = LocalDB.get('personnel') || [];
+            usersData = LocalDB.get('users') || [];
+        }
+
+        // ==========================================
+        // حفظ البيانات في السحابة
+        // ==========================================
+        async function saveToCloud(table, data) {
+            if (!isCloudConnected || !supabase) return false;
+            
+            try {
+                const { error } = await supabase.from(table).upsert(data);
+                if (error) throw error;
+                return true;
+            } catch (e) {
+                console.error(`فشل الحفظ في ${table}:`, e);
+                return false;
+            }
+        }
+
+        async function deleteFromCloud(table, id) {
+            if (!isCloudConnected || !supabase) return false;
+            
+            try {
+                const { error } = await supabase.from(table).delete().eq('id', id);
+                if (error) throw error;
+                return true;
+            } catch (e) {
+                console.error(`فشل الحذف من ${table}:`, e);
+                return false;
+            }
+        }
+
+        // ==========================================
+        // المصادقة
+        // ==========================================
+        document.getElementById('roleSelect').addEventListener('change', function() {
+            const devGroup = document.getElementById('devCodeGroup');
+            if (this.value === 'developer') {
+                const code = prompt('رمز المطور:');
+                if (code === '0780') {
+                    devGroup.style.display = 'block';
+                    document.getElementById('devCode').value = code;
+                } else {
+                    alert('رمز خاطئ');
+                    this.value = '';
+                }
+            } else {
+                devGroup.style.display = 'none';
+            }
+        });
+
+        async function authenticate() {
+            const role = document.getElementById('roleSelect').value;
+            const passcode = document.getElementById('passcode').value;
+            const devCode = document.getElementById('devCode').value;
+            
+            if (!role) {
+                showToast('اختر الدور', 'error');
+                return;
+            }
+            
+            if (role === 'developer' && devCode !== '0780') {
+                showToast('رمز المطور خاطئ', 'error');
+                return;
+            }
+            
+            // البحث عن المستخدم
+            let user = usersData.find(u => u.role === role && u.passcode === passcode);
+            
+            // مستخدم افتراضي للمطور
+            if (!user && role === 'developer' && devCode === '0780') {
+                user = {
+                    id: 'dev-' + Date.now(),
+                    username: 'مطور النظام',
+                    role: 'developer',
+                    passcode: '0780'
+                };
+                usersData.push(user);
+                LocalDB.save('users', usersData);
+                await saveToCloud('users', user);
+            }
+            
+            // للتجربة - أي كلمة مرور 1234
+            if (!user && passcode === '1234') {
+                user = {
+                    id: 'temp-' + Date.now(),
+                    username: getRoleName(role),
+                    role: role,
+                    passcode: passcode
+                };
+            }
+            
+            if (user) {
+                currentUser = user;
+                LocalDB.save('current_user', user);
+                enterSystem();
+            } else {
+                showToast('بيانات خاطئة', 'error');
+            }
+        }
+
+        function getRoleName(role) {
+            const names = {
+                'developer': 'مطور', 'commander': 'قائد الفرقة',
+                'clerk': 'أمين السر', 'platoon1': 'قائد الفصيلة 1',
+                'platoon2': 'قائد الفصيلة 2', 'platoon3': 'قائد الفصيلة 3',
+                'platoon4': 'قائد الفصيلة 4', 'platoon5': 'قائد الفصيلة 5',
+                'platoon6': 'قائد الفصيلة 6', 'platoon7': 'قائد الفصيلة 7'
+            };
+            return names[role] || role;
+        }
+
+        function enterSystem() {
+            document.getElementById('loginScreen').style.display = 'none';
+            document.getElementById('mainInterface').style.display = 'block';
+            document.getElementById('currentRole').textContent = getRoleName(currentUser.role);
+            
+            // صلاحيات المطور
+            if (currentUser.role === 'developer') {
+                document.getElementById('devControls').style.display = 'flex';
+                document.getElementById('developerPanel').classList.add('active');
+                document.getElementById('companyName').disabled = false;
+                document.getElementById('commanderName').disabled = false;
+                document.getElementById('assistantName').disabled = false;
+                document.getElementById('battalionName').disabled = false;
+            }
+            
+            // فلترة الفصيلة للقادة
+            if (currentUser.role.startsWith('platoon')) {
+                const num = currentUser.role.replace('platoon', '');
+                document.querySelectorAll('.platoon-card').forEach(card => {
+                    if (card.dataset.platoon !== num) card.style.display = 'none';
+                });
+            }
+            
+            document.getElementById('cloudStatus').textContent = isCloudConnected ? 'متصل ☁️' : 'محلي 📱';
+            
+            startClock();
+            renderPlatoons();
+            updateStats();
+        }
+
+        function logout() {
+            if (confirm('تسجيل الخروج؟')) {
+                currentUser = null;
+                location.reload();
+            }
+        }
+
+        // ==========================================
+        // إدارة الأفراد
+        // ==========================================
+        async function savePersonnel(e) {
+            e.preventDefault();
+            
+            const id = document.getElementById('personnelId').value;
+            const isNew = !id;
+            
+            const person = {
+                full_name: document.getElementById('pName').value,
+                rank: document.getElementById('pRank').value,
+                phone: document.getElementById('pPhone').value,
+                voter_id: document.getElementById('pVoterId').value,
+                job: document.getElementById('pJob').value,
+                area: document.getElementById('pArea').value,
+                platoon: document.getElementById('pPlatoon').value,
+                notes: document.getElementById('pNotes').value,
+                updated_at: new Date().toISOString(),
+                updated_by: currentUser.id
+            };
+            
+            if (isNew) {
+                person.id = 'p-' + Date.now();
+                person.created_at = new Date().toISOString();
+                person.created_by = currentUser.id;
+                personnelData.unshift(person);
+            } else {
+                person.id = id;
+                const idx = personnelData.findIndex(p => p.id === id);
+                if (idx >= 0) personnelData[idx] = person;
+            }
+            
+            // حفظ محلي
+            LocalDB.save('personnel', personnelData);
+            
+            // حفظ في السحابة
+            if (isCloudConnected) {
+                const saved = await saveToCloud('personnel', person);
+                if (!saved) {
+                    showToast('⚠️ تم الحفظ محلياً فقط', 'warning');
+                } else {
+                    showToast('✓ تم الحفظ في السحابة', 'success');
+                }
+            } else {
+                showToast('✓ تم الحفظ محلياً', 'success');
+            }
+            
+            // تسجيل
+            LocalDB.addLog({
+                action: isNew ? 'إضافة' : 'تعديل',
+                user: currentUser.username,
+                person: person.full_name,
+                time: new Date().toISOString()
+            });
+            
+            closeModal('personnelModal');
+            renderPlatoons();
+            updateStats();
+        }
+
+        function renderPlatoons() {
+            const container = document.getElementById('platoonsContainer');
+            container.innerHTML = '';
+            
+            const platoons = {};
+            personnelData.forEach(p => {
+                const platoon = p.platoon || 'غير مخصص';
+                if (!platoons[platoon]) platoons[platoon] = [];
+                platoons[platoon].push(p);
+            });
+            
+            Object.keys(platoons).sort().forEach(platoonNum => {
+                const members = platoons[platoonNum];
+                const card = document.createElement('div');
+                card.className = 'platoon-card';
+                card.dataset.platoon = platoonNum;
+                
+                card.innerHTML = `
+                    <div class="platoon-header">
+                        <span class="platoon-title">${platoonNum === 'HQ' ? '🏛 قيادة' : `⚔ الفصيلة ${platoonNum}`}</span>
+                        <span class="platoon-count">${members.length}</span>
+                    </div>
+                `;
+                
+                members.forEach(person => {
+                    const item = document.createElement('div');
+                    item.className = 'personnel-item';
+                    item.innerHTML = `
+                        <div class="personnel-header">
+                            <span class="personnel-name">${person.full_name}</span>
+                            <span class="personnel-rank">${person.rank}</span>
+                        </div>
+                        <div class="personnel-details">
+                            <div>📱 ${person.phone || '-'}</div>
+                            <div>🆔 ${person.voter_id || '-'}</div>
+                            <div>💼 ${person.job || '-'}</div>
+                            <div>📍 ${person.area || '-'}</div>
+                        </div>
+                        <div class="personnel-actions">
+                            <button class="btn-icon" onclick="editPersonnel('${person.id}')">✏ تعديل</button>
+                            ${currentUser.role === 'developer' ? `<button class="btn-icon delete" onclick="deletePersonnel('${person.id}')">🗑 حذف</button>` : ''}
+                        </div>
+                    `;
+                    card.appendChild(item);
+                });
+                
+                container.appendChild(card);
+            });
+        }
+
+        function openAddPersonnel() {
+            document.getElementById('personnelForm').reset();
+            document.getElementById('personnelId').value = '';
+            document.getElementById('modalTitle').textContent = 'إضافة فرد';
+            openModal('personnelModal');
+        }
+
+        function editPersonnel(id) {
+            const person = personnelData.find(p => p.id === id);
+            if (!person) return;
+            
+            document.getElementById('personnelId').value = person.id;
+            document.getElementById('pName').value = person.full_name;
+            document.getElementById('pRank').value = person.rank;
+            document.getElementById('pPhone').value = person.phone || '';
+            document.getElementById('pVoterId').value = person.voter_id || '';
+            document.getElementById('pJob').value = person.job || '';
+            document.getElementById('pArea').value = person.area || '';
+            document.getElementById('pPlatoon').value = person.platoon || '1';
+            document.getElementById('pNotes').value = person.notes || '';
+            
+            document.getElementById('modalTitle').textContent = 'تعديل فرد';
+            openModal('personnelModal');
+        }
+
+        async function deletePersonnel(id) {
+            if (!confirm('حذف هذا الفرد؟')) return;
+            
+            // حذف من السحابة
+            if (isCloudConnected) {
+                await deleteFromCloud('personnel', id);
+            }
+            
+            // حذف محلي
+            personnelData = LocalDB.deletePersonnel(id);
+            
+            LocalDB.addLog({
+                action: 'حذف',
+                user: currentUser.username,
+                person: id,
+                time: new Date().toISOString()
+            });
+            
+            renderPlatoons();
+            updateStats();
+            showToast('تم الحذف', 'success');
+        }
+
+        // ==========================================
+        // المستخدمين
+        // ==========================================
+        async function openUserManagement() {
+            const list = document.getElementById('userList');
+            list.innerHTML = usersData.map(u => `
+                <div style="padding: 10px; border-bottom: 1px solid #333;">
+                    ${u.username} - ${getRoleName(u.role)}
+                    ${u.passcode ? `(رمز: ${u.passcode})` : ''}
+                </div>
+            `).join('');
+            openModal('userModal');
+        }
+
+        async function addUser() {
+            const username = document.getElementById('newUsername').value.trim();
+            const passcode = document.getElementById('newPasscode').value.trim();
+            const role = document.getElementById('newUserRole').value;
+            
+            if (!username || !passcode) {
+                showToast('أدخل الاسم والرمز', 'error');
+                return;
+            }
+            
+            const user = {
+                id: 'u-' + Date.now(),
+                username,
+                passcode,
+                role,
+                created_at: new Date().toISOString()
+            };
+            
+            usersData.push(user);
+            LocalDB.save('users', usersData);
+            
+            if (isCloudConnected) {
+                await saveToCloud('users', user);
+            }
+            
+            document.getElementById('newUsername').value = '';
+            document.getElementById('newPasscode').value = '';
+            
+            openUserManagement();
+            showToast('تم إضافة المستخدم', 'success');
+        }
+
+        // ==========================================
+        // أدوات أخرى
+        // ==========================================
+        function searchPersonnel() {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            document.querySelectorAll('.personnel-item').forEach(item => {
+                item.style.display = item.textContent.toLowerCase().includes(query) ? 'block' : 'none';
+            });
+        }
+
+        function updateStats() {
+            document.getElementById('totalPersonnel').textContent = personnelData.length;
+            document.getElementById('activePlatoons').textContent = 
+                new Set(personnelData.map(p => p.platoon)).size;
+        }
+
+        function openIntelRadar() {
+            const name = prompt('البحث بالاسم:');
+            if (!name) return;
+            
+            const results = personnelData.filter(p => 
+                p.full_name.toLowerCase().includes(name.toLowerCase())
+            );
+            
+            alert(`تم العثور على ${results.length} نتيجة`);
+        }
+
+        function openAuditLog() {
+            const logs = LocalDB.get('logs') || [];
+            document.getElementById('auditLogContent').innerHTML = logs
+                .slice(0, 20)
+                .map(l => `<div style="padding: 10px; border-bottom: 1px solid #333;">
+                    ${new Date(l.time).toLocaleString('ar')} - ${l.user}: ${l.action} ${l.person || ''}
+                </div>`).join('');
+            openModal('auditModal');
+        }
+
+        function exportAllData() {
+            const data = LocalDB.exportAll();
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `C2-Backup-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function importExcel(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(sheet);
+                
+                for (const row of json) {
+                    const person = {
+                        id: 'p-' + Date.now() + Math.random(),
+                        full_name: row['الاسم'] || row['Name'] || '',
+                        rank: row['الرتبة'] || 'جندي',
+                        phone: row['الهاتف'] || '',
+                        platoon: row['الفصيلة'] || '1',
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString()
+                    };
+                    
+                    personnelData.push(person);
+                    
+                    if (isCloudConnected) {
+                        await saveToCloud('personnel', person);
+                    }
+                }
+                
+                LocalDB.save('personnel', personnelData);
+                renderPlatoons();
+                showToast(`تم استيراد ${json.length} فرد`, 'success');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function clearAllData() {
+            if (!confirm('مسح ALL البيانات؟')) return;
+            LocalDB.clearAll();
+            personnelData = [];
+            usersData = [];
+            renderPlatoons();
+            showToast('تم المسح', 'success');
+        }
+
+        // ==========================================
+        // مساعدة
+        // ==========================================
+        function startClock() {
+            setInterval(() => {
+                document.getElementById('clock').textContent = 
+                    new Date().toLocaleTimeString('en-GB', { hour12: false });
+            }, 1000);
+        }
+
+        function openModal(id) {
+            document.getElementById(id).classList.add('active');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = msg;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        function scrollToTop() {
+            window.scrollTo(0, 0);
+        }
+
+        // بدء
+        window.addEventListener('load', initSupabase);
+    </script>
+</body>
+</html>
